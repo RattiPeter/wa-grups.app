@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>wa-grups.app - WhatsApp Gruppen</title>
+<style>
+body { font-family: Arial, sans-serif; background-color: #e6f4ea; margin:0; padding:0; display:flex; flex-direction:column; min-height:100vh;}
+header { background-color: #25d366; color:white; padding:20px; text-align:center; font-size:1.5em; position:sticky; top:0; z-index:10;}
+main { flex:1; overflow-y:auto; padding:10px;}
+.container { background:white; padding:15px; border-radius:10px; box-shadow:0 2px 5px rgba(0,0,0,0.2); margin-bottom:15px;}
+input, select, textarea, button { width:100%; padding:10px; margin:5px 0; border-radius:5px; border:1px solid #ccc; box-sizing:border-box; font-size:1em;}
+button { background-color:#25d366; color:white; border:none; cursor:pointer; font-weight:bold; }
+button:hover { background-color:#128c7e; }
+.captcha-container { display:flex; justify-content:space-between; align-items:center; margin:5px 0; }
+canvas { border:1px solid #ccc; border-radius:5px; }
+.group-card { border-radius:10px; overflow:hidden; margin-bottom:15px; box-shadow:0 2px 5px rgba(0,0,0,0.2); background:white; display:flex; flex-direction:column; }
+.group-card img { width:100%; height:auto; object-fit:cover; }
+.group-info { padding:10px; }
+.group-info h4 { margin:5px 0; }
+.group-info p { margin:3px 0; font-size:0.9em; }
+.search-filter { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+.search-filter input, .search-filter select { flex:1; }
+.hidden { display:none; }
+</style>
+</head>
+<body>
+
+<header>wa-grups.app</header>
+
+<main>
+  <!-- Login -->
+  <div class="container" id="loginContainer">
+    <h3>Login</h3>
+    <input type="text" id="loginUsername" placeholder="Benutzername">
+    <input type="password" id="loginPassword" placeholder="Passwort">
+    <button onclick="login()">Einloggen</button>
+    <p>Noch kein Konto? <a href="#" onclick="showRegister()">Registrieren</a></p>
+  </div>
+
+  <!-- Registrierung -->
+  <div class="container hidden" id="registerContainer">
+    <h3>Registrierung</h3>
+    <input type="text" id="regUsername" placeholder="Benutzername">
+    <input type="password" id="regPassword" placeholder="Passwort">
+    <button onclick="register()">Registrieren</button>
+    <p>Schon ein Konto? <a href="#" onclick="showLogin()">Login</a></p>
+  </div>
+
+  <!-- Gruppe hinzufügen -->
+  <div class="container hidden" id="groupFormContainer">
+    <h3>Gruppe hinzufügen</h3>
+    <input type="text" id="groupName" placeholder="Gruppenname">
+    <input type="url" id="groupLink" placeholder="WhatsApp Einladungslink (https://chat.whatsapp.com/...)">
+    <label>Bild der Gruppe:</label>
+    <input type="file" id="groupImage" accept="image/*">
+    <label>Alter:</label>
+    <select id="groupAge"><option value="">Alter auswählen</option></select>
+    <textarea id="groupRules" placeholder="Regeln der Gruppe"></textarea>
+    <input type="text" id="groupTags" placeholder="Hashtags (#fun #chat)">
+    <label>Kategorie:</label>
+    <select id="groupCategory">
+      <option value="">Kategorie auswählen</option>
+      <option value="Gaming">Gaming</option>
+      <option value="Sport">Sport</option>
+      <option value="Musik">Musik</option>
+      <option value="Freunde">Freunde</option>
+      <option value="Allgemein">Allgemein</option>
+    </select>
+    <div class="captcha-container">
+      <canvas id="captchaCanvas" width="120" height="40"></canvas>
+      <button type="button" id="refreshCaptcha">↻</button>
+    </div>
+    <input type="text" id="captchaInput" placeholder="Captcha eingeben">
+    <button onclick="addGroup()">Hinzufügen</button>
+    <button onclick="logout()">Logout</button>
+  </div>
+
+  <!-- Suche & Filter -->
+  <div class="container">
+    <div class="search-filter">
+      <input type="text" id="searchInput" placeholder="Suche nach Name oder #Hashtag" oninput="renderGroups()">
+      <select id="filterCategory" onchange="renderGroups()">
+        <option value="">Alle Kategorien</option>
+        <option value="Gaming">Gaming</option>
+        <option value="Sport">Sport</option>
+        <option value="Musik">Musik</option>
+        <option value="Freunde">Freunde</option>
+        <option value="Allgemein">Allgemein</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Gruppenliste -->
+  <div id="groupsContainer" class="container"></div>
+</main>
+
+<script>
+let groups=[];
+let currentCaptcha='';
+let currentUser=null;
+
+// Alter Dropdown
+const ageSelect=document.getElementById('groupAge');
+for(let i=12;i<=99;i++){ let opt=document.createElement('option'); opt.value=i; opt.textContent=i; ageSelect.appendChild(opt); }
+
+// Login/Register
+function showRegister(){ document.getElementById('loginContainer').classList.add('hidden'); document.getElementById('registerContainer').classList.remove('hidden'); }
+function showLogin(){ document.getElementById('registerContainer').classList.add('hidden'); document.getElementById('loginContainer').classList.remove('hidden'); }
+function register(){
+  const username=document.getElementById('regUsername').value.trim();
+  const password=document.getElementById('regPassword').value.trim();
+  if(!username||!password){ alert('Bitte alle Felder ausfüllen'); return;}
+  let users=JSON.parse(localStorage.getItem('users')||'{}');
+  if(users[username]){ alert('Benutzer existiert schon'); return;}
+  users[username]=password;
+  localStorage.setItem('users',JSON.stringify(users));
+  alert('Registrierung erfolgreich!'); showLogin();
+}
+function login(){
+  const username=document.getElementById('loginUsername').value.trim();
+  const password=document.getElementById('loginPassword').value.trim();
+  let users=JSON.parse(localStorage.getItem('users')||'{}');
+  if(users[username] && users[username]===password){
+    alert('Login erfolgreich!'); currentUser=username;
+    document.getElementById('loginContainer').classList.add('hidden');
+    document.getElementById('groupFormContainer').classList.remove('hidden');
+  } else { alert('Benutzername oder Passwort falsch!'); }
+}
+function logout(){ currentUser=null; document.getElementById('groupFormContainer').classList.add('hidden'); document.getElementById('loginContainer').classList.remove('hidden'); }
+
+// Captcha
+function generateCaptcha(){
+  const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'; let captcha='';
+  for(let i=0;i<5;i++){ captcha+=chars.charAt(Math.floor(Math.random()*chars.length)); }
+  currentCaptcha=captcha;
+  const canvas=document.getElementById('captchaCanvas'); const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#f0f0f0'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.font='bold 24px Arial'; ctx.fillStyle='#25d366'; ctx.textBaseline='middle'; ctx.textAlign='center';
+  ctx.fillText(captcha,canvas.width/2,canvas.height/2);
+  for(let i=0;i<5;i++){ ctx.strokeStyle='#128c7e'; ctx.beginPath(); ctx.moveTo(Math.random()*canvas.width,Math.random()*canvas.height); ctx.lineTo(Math.random()*canvas.width,Math.random()*canvas.height); ctx.stroke(); }
+}
+document.getElementById('refreshCaptcha').addEventListener('click', generateCaptcha);
+generateCaptcha();
+
+// Gruppe hinzufügen
+function addGroup(){
+  if(!currentUser){ alert('Bitte einloggen!'); return;}
+  const name=document.getElementById('groupName').value.trim();
+  const link=document.getElementById('groupLink').value.trim();
+  const fileInput=document.getElementById('groupImage');
+  const age=document.getElementById('groupAge').value;
+  const rules=document.getElementById('groupRules').value.trim();
+  const tags=document.getElementById('groupTags').value.trim();
+  const category=document.getElementById('groupCategory').value;
+  const captchaInput=document.getElementById('captchaInput').value.trim().toUpperCase();
+  if(!name||!link||!fileInput.files.length||!age||!rules||!category){ alert('Bitte alle Pflichtfelder ausfüllen!'); return;}
+  if(!/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+$/.test(link)){ alert('Ungültiger WhatsApp Link!'); return;}
+  if(captchaInput!==currentCaptcha){ alert('Captcha falsch!'); generateCaptcha(); return;}
+  const reader=new FileReader();
+  reader.onload=function(e){
+    const imgSrc=e.target.result;
+    groups.push({name,link,imgSrc,age,rules,tags,category});
+    renderGroups();
+    document.getElementById('groupName').value=''; document.getElementById('groupLink').value=''; document.getElementById('groupImage').value='';
+    document.getElementById('groupAge').value=''; document.getElementById('groupRules').value=''; document.getElementById('groupTags').value=''; document.getElementById('groupCategory').value='';
+    document.getElementById('captchaInput').value=''; generateCaptcha();
+  }
+  reader.readAsDataURL(fileInput.files[0]);
+}
+
+// Gruppen anzeigen + Filter
+function renderGroups(){
+  const container=document.getElementById('groupsContainer'); container.innerHTML='';
+  const search=document.getElementById('searchInput').value.toLowerCase();
+  const filterCat=document.getElementById('filterCategory').value;
+  groups.filter(g=>{
+    const matchesSearch = g.name.toLowerCase().includes(search) || g.tags.toLowerCase().includes(search);
+    const matchesCat = !filterCat || g.category===filterCat;
+    return matchesSearch && matchesCat;
+  }).forEach(g=>{
+    const card=document.createElement('div'); card.className='group-card';
+    card.innerHTML=`<img src="${g.imgSrc}">
+      <div class="group-info">
+        <h4>${g.name}</h4>
+        <p><a href="${g.link}" target="_blank">Zur WhatsApp Gruppe</a></p>
+        <p>Alter: ${g.age}</p>
+        <p>Regeln: ${g.rules}</p>
+        <p>Kategorie: ${g.category}</p>
+        <p>Tags: ${g.tags}</p>
+      </div>`;
+    container.appendChild(card);
+  });
+}
+</script>
+
+</body>
+</html>
